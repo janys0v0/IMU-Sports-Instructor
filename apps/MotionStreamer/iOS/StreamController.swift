@@ -84,6 +84,8 @@ final class StreamController: NSObject, ObservableObject {
     private var syncTimer: Timer?
     private var calibrationTimer: Timer?
     private lazy var phoneVoice = PhoneVoice()
+    /// The phone's own speaker even with the AirPods in: the calibration cues play out loud.
+    private lazy var builtInSpeakerVoice = PhoneVoice(builtInSpeaker: true)
     private lazy var watchVoice = WatchVoice(link: link)
     private lazy var speaker = Speaker(clock: clock, outputs: [])
     private lazy var flow = CalibrationFlow(speaker: speaker, clock: clock) { [weak self] device, from, to in
@@ -471,7 +473,7 @@ final class StreamController: NSObject, ObservableObject {
         flow.requireAirPods = devices.airpods
         flow.requireWatch = devices.watch
         ioQueue.async { self.logEvent("calibrate_requested") }
-        calibrationStatus = "Calibrating: follow the voice"
+        calibrationStatus = "Calibrating"
         flow.start()
         calibrationTimer?.invalidate()
         calibrationTimer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] timer in
@@ -494,7 +496,7 @@ final class StreamController: NSObject, ObservableObject {
             .init(name: "airpods", isAvailable: { PhoneVoice.airPodsAreOutput }, voice: phoneVoice),
             .init(
                 name: "watch", isAvailable: { [weak self] in self?.watchVoice.isReachable ?? false }, voice: watchVoice),
-            .init(name: "speaker", isAvailable: { true }, voice: phoneVoice),
+            .init(name: "speaker", isAvailable: { true }, voice: builtInSpeakerVoice),
         ]
         let log: (String, [String: Any]) -> Void = { [weak self] name, fields in
             self?.ioQueue.async { self?.logEvent(name, extra: fields) }
@@ -504,7 +506,7 @@ final class StreamController: NSObject, ObservableObject {
         flow.airpodsConnected = { [weak self] in self?.airPodsConnected ?? false }
         flow.onFinish = { [weak self] result in
             guard let self else { return }
-            self.calibrationStatus = result.passed ? nil : "Calibration didn't work: \(result.failure?.rawValue ?? "")"
+            self.calibrationStatus = result.passed ? nil : "Calibration failed"
             if result.passed {
                 self.reminder.calibrated()
                 self.ioQueue.async { self.lastGoodCalibration = uptime() }
@@ -1291,7 +1293,7 @@ extension StreamController: WCSessionDelegate {
             guard isRecording else { return "Not recording" }
             stop()
             return "Stopped; the Watch sends the rest"
-        case "calibrate": return startCalibration() ?? "Calibrating: follow the voice"
+        case "calibrate": return startCalibration() ?? "Calibrating"
         case "trial":
             guard isRecording else { return "Press Start first" }
             markTrial()

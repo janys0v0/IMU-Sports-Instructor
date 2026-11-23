@@ -15,7 +15,7 @@ final class CalibrationHarness {
     var phoneGravityY = -1.0
     var movesDuringHold = 0  // number of standing holds in which they move
     var armsNeverLevel = false
-    var armsLevelDelay = 0.0  // seconds after the arms-out prompt (C7) before arms are level
+    var armsLevelDelay = 0.0  // seconds after "Success, calibrate T pose." (C4) before arms are level
     var watchSending = true
     var airpodsConnected = true
     var airpodsMoving = false  // e.g. AirPods outside the plan, worn for music
@@ -43,25 +43,23 @@ final class CalibrationHarness {
     var lastPrompt: String? { voice.texts.last }
 
     /// The person fidgets for 1.5 s at the start of each of their first `movesDuringHold` standing holds.
-    /// A standing hold starts when "Hold still… now." follows the posture prompt, or after "You moved".
+    /// A standing hold starts when "Calibrate." follows "Calibrate stand pose." or "Retry stand pose.".
     private func isMoving(_ t: Double) -> Bool {
-        let stand = VoiceScript.shared.calibration("C3")
+        let script = VoiceScript.shared
+        let stand = [script.calibration("C1"), script.calibration("C3")]
         var standingStarts: [Double] = []
         for (i, p) in voice.phrases.enumerated() {
             guard let finish = p.finish, finish <= t else { continue }
             let previous = i > 0 ? voice.phrases[i - 1].text : ""
-            if p.text == "You moved. Hold still." || (p.text == "Hold still… now." && previous == stand) {
-                standingStarts.append(finish)
-            }
+            if p.text == script.calibration("C2"), stand.contains(previous) { standingStarts.append(finish) }
         }
         guard let last = standingStarts.last, standingStarts.count <= movesDuringHold else { return false }
         return t - last <= 1.5
     }
 
     private func armsOut(_ t: Double) -> Bool {
-        let armsPrompt = VoiceScript.shared.calibration("C7")
+        let armsPrompt = VoiceScript.shared.calibration("C4")
         guard let i = voice.phrases.lastIndex(where: { $0.text == armsPrompt }) else { return false }
-        if voice.phrases[i...].contains(where: { $0.text == "Arms down." }) { return false }
         if armsNeverLevel { return false }
         return t >= (voice.phrases[i].finish ?? .infinity) + armsLevelDelay
     }
@@ -104,23 +102,40 @@ final class CalibrationHarness {
 final class CalibrationTests: XCTestCase {
     let script = VoiceScript.shared
 
-    func test_C2_V2_cleanRunSpeaksTheScriptInOrderAndTimesHoldsFromSpeech() throws {
+    func test_C2_V2_cleanRunSpeaksOnlyTheShortCuesAndTimesHoldsFromSpeech() throws {
         let h = CalibrationHarness()
         h.flow.start()
         h.run()
         let result = try XCTUnwrap(h.result)
         XCTAssertTrue(result.passed)
-        let expected = ["C1", "C2", "C3", "C4", "C6", "C7", "C9", "C10", "C11"].map {
-            VoiceScript.fill(script.calibration($0), ["landmark": "the net"])
-        }
-        XCTAssertEqual(h.voice.texts, expected)
-        let now = try XCTUnwrap(h.voice.phrases.first { $0.text == "Hold still… now." }?.finish)
+        XCTAssertEqual(
+            h.voice.texts,
+            ["Calibrate stand pose.", "Calibrate.", "Success, calibrate T pose.", "Calibrate.", "Calibration success."])
+        let now = try XCTUnwrap(h.voice.phrases.first { $0.text == "Calibrate." }?.finish)
         XCTAssertEqual(result.standingWindow?.lowerBound ?? 0, now + 0.3, accuracy: 1e-9)
         let event = try XCTUnwrap(h.eventNames("calibrate").first)
         XCTAssertEqual(event["t_phone"] as! Double + 0.3, now + 0.3, accuracy: 1e-9)
         XCTAssertEqual(event["hold_s"] as? Double, 3.3)
         XCTAssertNotNil(h.eventNames("calibrate_arms").first)
         XCTAssertEqual(h.eventNames("calibrate_result").last?["result"] as? String, "pass")
+    }
+
+    func test_cuesPlayOnThePhoneSpeakerEvenWithAirPodsIn() throws {
+        let h = CalibrationHarness(outputs: ["airpods", "watch", "speaker"])
+        h.flow.start()
+        h.run()
+        XCTAssertTrue(try XCTUnwrap(h.result).passed)
+        let outputs = Set(h.eventNames("prompt").compactMap { $0["output"] as? String })
+        XCTAssertEqual(outputs, ["speaker"])
+    }
+
+    func test_phoneOnlySkipsTheTPose() throws {
+        let h = CalibrationHarness()
+        h.flow.requireWatch = false
+        h.flow.start()
+        h.run()
+        XCTAssertTrue(try XCTUnwrap(h.result).passed)
+        XCTAssertEqual(h.voice.texts, ["Calibrate stand pose.", "Calibrate.", "Calibration success."])
     }
 
     func test_watchAndPhoneOnlyPassesWhileOtherAirPodsMove() throws {
@@ -133,12 +148,13 @@ final class CalibrationTests: XCTestCase {
         XCTAssertNotNil(h.eventNames("calibrate_arms").first)
     }
 
-    func test_C3_movingOnceGetsOneWarningThenPasses() throws {
+    func test_C3_movingOnceRetriesTheStandPoseThenPasses() throws {
         let h = CalibrationHarness()
         h.movesDuringHold = 1
         h.flow.start()
         h.run()
-        XCTAssertEqual(h.voice.texts.filter { $0 == "You moved. Hold still." }.count, 1)
+        XCTAssertEqual(
+            Array(h.voice.texts.prefix(4)), ["Calibrate stand pose.", "Calibrate.", "Retry stand pose.", "Calibrate."])
         XCTAssertTrue(try XCTUnwrap(h.result).passed)
     }
 
@@ -150,25 +166,35 @@ final class CalibrationTests: XCTestCase {
         let result = try XCTUnwrap(h.result)
         XCTAssertFalse(result.passed)
         XCTAssertEqual(result.failure, .moved)
-        XCTAssertEqual(h.voice.texts.filter { $0 == "Let's try again." }.count, 2)
-        XCTAssertEqual(h.voice.texts.last, script.calibration("C12_final"))
+        XCTAssertEqual(h.voice.texts.filter { $0 == "Retry stand pose." }.count, 2)
+        XCTAssertEqual(h.voice.texts.last, "Calibration failed.")
     }
 
-    func test_C4_armsNotLevelAfter6sGetsNudgeThenProceeds() throws {
+    func test_C4_lateArmsStillPassWithoutANudge() throws {
         let h = CalibrationHarness()
         h.armsLevelDelay = 8
         h.flow.start()
         h.run()
-        XCTAssertTrue(h.voice.texts.contains(script.calibration("C8")))
         XCTAssertTrue(try XCTUnwrap(h.result).passed)
+        XCTAssertFalse(h.voice.texts.contains("Retry T pose."))
     }
 
-    func test_C5_eachFailureSpeaksItsReason() throws {
+    func test_C4_armsNeverLevelRetriesTheTPoseThenFails() throws {
+        let h = CalibrationHarness()
+        h.armsNeverLevel = true
+        h.flow.start()
+        h.run(seconds: 600)
+        XCTAssertEqual(h.result?.failure, .armsNotLevel)
+        XCTAssertEqual(h.voice.texts.filter { $0 == "Retry T pose." }.count, 2)
+        XCTAssertEqual(h.voice.texts.filter { $0 == "Retry stand pose." }.count, 0)
+        XCTAssertEqual(h.voice.texts.last, "Calibration failed.")
+    }
+
+    func test_C5_eachStandingFailureRetriesAndIsLoggedWithItsReason() throws {
         let cases: [(CalibrationFlow.Failure, (CalibrationHarness) -> Void)] = [
             (.phoneNotUpright, { $0.phoneGravityY = -0.5 }),
             (.airpodsMissing, { $0.airpodsConnected = false }),
             (.watchSilent, { $0.watchSending = false }),
-            (.armsNotLevel, { $0.armsNeverLevel = true }),
         ]
         for (failure, setUp) in cases {
             let h = CalibrationHarness()
@@ -176,8 +202,9 @@ final class CalibrationTests: XCTestCase {
             h.flow.start()
             h.run(seconds: 600)
             XCTAssertEqual(h.result?.failure, failure)
-            let phrase = VoiceScript.fill(script.calibration("C12a"), ["reason": script.reason(failure.rawValue)])
-            XCTAssertTrue(h.voice.texts.contains(phrase), "\(failure)")
+            XCTAssertTrue(h.voice.texts.contains("Retry stand pose."), "\(failure)")
+            let reasons = h.eventNames("calibrate_result").compactMap { $0["reason"] as? String }
+            XCTAssertEqual(Set(reasons), [failure.rawValue], "\(failure)")
         }
     }
 
@@ -221,7 +248,7 @@ final class VoiceTests: XCTestCase {
             .max { VoiceScript.wordCount($0) < VoiceScript.wordCount($1) }!
         let filler = ["landmark": "the far fence", "reason": longestReason, "trial": "twelve", "device": "The watch"]
         var phrases: [(String, String)] = []
-        for id in ["C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "C10", "C11", "C12a", "C12b", "C12_final"] {
+        for id in ["C1", "C2", "C3", "C4", "C5", "C6", "C7"] {
             let text = script.calibration(id)
             XCTAssertNotEqual(text, id, "\(id) missing")
             phrases.append((id, text))

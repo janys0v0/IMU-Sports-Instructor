@@ -1,20 +1,13 @@
 {
   "_comment": "Every spoken phrase (design §7, §8). Wording rules (test V1): at most 12 words once placeholders are filled, the same every time, no jargon. {landmark} is the Setup setting (at most 3 words).",
   "calibration": {
-    "C1": "Calibrating. Face {landmark}.",
-    "C2": "Three, two, one.",
-    "C3": "Stand tall, arms down.",
-    "C4": "Hold still… now.",
-    "C5": "You moved. Hold still.",
-    "C6": "Good.",
-    "C7": "Arms out, shoulder height.",
-    "C8": "Arms a bit higher.",
-    "C9": "Hold still… now.",
-    "C10": "Arms down.",
-    "C11": "Calibration done.",
-    "C12a": "Calibration didn't work: {reason}.",
-    "C12b": "Let's try again.",
-    "C12_final": "Please check the devices, then tap Calibrate."
+    "C1": "Calibrate stand pose.",
+    "C2": "Calibrate.",
+    "C3": "Retry stand pose.",
+    "C4": "Success, calibrate T pose.",
+    "C5": "Retry T pose.",
+    "C6": "Calibration success.",
+    "C7": "Calibration failed."
   },
   "reasons": {
     "moved": "you moved",
