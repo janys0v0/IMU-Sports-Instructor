@@ -116,6 +116,23 @@
 - ❓ Not confirmed by a source. Our app already runs with HealthKit workouts on our devices, so the
   capability works with our current signing. The 7-day expiry stays as designed (Go/No-Go shows days left).
 
+## 6. Installing builds on the devices (our tests, 10/28-11/29)
+
+- ✅ **Watch: the Mac and the Watch must both join the iPhone's Personal Hotspot.** `devicectl`
+  reaches the Watch only over a shared Wi-Fi network. Campus Wi-Fi isolates devices, and with only
+  the Mac on the hotspot the Watch talks to the iPhone over Bluetooth, so the install times out
+  ("Timed out while attempting to establish tunnel"). The Watch must be unlocked and on the wrist.
+  Worked 11/05 and 11/29 (on 11/29 with the Watch joined to the hotspot by hand just before); failed
+  every time one of the two wasn't on it. Needed, but not always enough: all three devices on
+  someone else's hotspot also failed once, cause unknown (the Watch may have stayed on Bluetooth,
+  or that hotspot isolates devices).
+- ✅ A Mac that just joined the hotspot has a 169.254.x address for a few seconds; wait for
+  172.20.10.x.
+- ✅ Installing through the iPhone's Watch app fails for development builds ("Unable to install").
+- ✅ The iPhone installs over USB on any network. An install over an existing app keeps its data, so
+  never delete the Watch app to force a reinstall while it may hold unsent recordings.
+- ✅ Profiles from our free team last 7 days (both apps stop opening after that).
+
 ## Where this is applied
 
 - Keep-alive options and the open decision: design §5, [`decisions.md`](../plan/decisions.md#open).
