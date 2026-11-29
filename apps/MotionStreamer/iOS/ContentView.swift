@@ -197,9 +197,6 @@ struct ContentView: View {
                     }
                     .buttonStyle(.bordered)
                 }
-                Text("Calibrate: follow the voice (start it from the Watch while the phone is in your pocket).")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
             }
         }
     }

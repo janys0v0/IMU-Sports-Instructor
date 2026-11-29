@@ -3,13 +3,16 @@ import MotionStreamerCore
 import UIKit
 
 /// Speech on the iPhone: through the AirPods when they're connected, else the phone speaker.
-/// The audio session follows `AudioSessionSpec`: built-in microphone and A2DP only, so the
+/// With `builtInSpeaker`, always out loud from the phone's speaker (the calibration cues): the
+/// route is overridden while a phrase plays and restored after. The audio session follows `AudioSessionSpec`: built-in microphone and A2DP only, so the
 /// AirPods never switch to call mode (design §7, test V7).
 final class PhoneVoice: NSObject, Voice, AVSpeechSynthesizerDelegate {
     private let synthesizer = AVSpeechSynthesizer()
     private var completion: (() -> Void)?
+    private let builtInSpeaker: Bool
 
-    override init() {
+    init(builtInSpeaker: Bool = false) {
+        self.builtInSpeaker = builtInSpeaker
         super.init()
         synthesizer.delegate = self
     }
@@ -38,15 +41,26 @@ final class PhoneVoice: NSObject, Voice, AVSpeechSynthesizerDelegate {
         let utterance = AVSpeechUtterance(string: text)
         utterance.rate = AVSpeechUtteranceDefaultSpeechRate * 0.92  // slightly slower than default
         utterance.voice = AVSpeechSynthesisVoice(language: "en-US")
+        if builtInSpeaker { Self.overrideToSpeaker(true) }
         synthesizer.speak(utterance)
     }
 
     func stopSpeaking() {
         completion = nil
         synthesizer.stopSpeaking(at: .immediate)
+        if builtInSpeaker { Self.overrideToSpeaker(false) }
+    }
+
+    private static func overrideToSpeaker(_ on: Bool) {
+        do {
+            try AVAudioSession.sharedInstance().overrideOutputAudioPort(on ? .speaker : .none)
+        } catch {
+            print("speaker override: \(error)")
+        }
     }
 
     func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        if builtInSpeaker { Self.overrideToSpeaker(false) }
         let done = completion
         completion = nil
         done?()

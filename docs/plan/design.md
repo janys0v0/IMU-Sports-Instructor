@@ -201,37 +201,34 @@ skipped later.
 the phone shifts in the pocket); the Watch strap slides; the AirPods' heading is arbitrary and
 resets on reconnect. E02 measured ~5-10°/min of model orientation drift for head and thigh.
 
-**The routine** (~17 s, started from the Watch, every step spoken; prompts kept short so a returning player hears only the cue):
+**The routine** (~12 s, started from the Watch or the phone; short cues only, no instructions,
+spoken **out loud from the phone's own speaker** even when the AirPods are in):
 
 ```
- Tap Calibrate on the Watch (or accept a reminder)
-   ▼ "Calibrating. Face {landmark}."  "Three, two, one."
- ① Standing pose, arms down, facing the landmark ── hold 3 s ──▶ phone + AirPods
-   ▼ "Good."
- ② Arms-out pose, arms straight out to the sides, palms down ── hold 3 s ──▶ Watch
-   ▼ "Arms down."
- "Calibration done."  or  "Calibration didn't work: {reason}. Let's try again."
+ Tap Calibrate (screen: "Calibrating")
+   ▼ "Calibrate stand pose."  "Calibrate."
+ ① Standing pose ── hold 3 s ──▶ phone + AirPods       fail ▶ "Retry stand pose."  "Calibrate."
+   ▼ "Success, calibrate T pose."   (waits until the arms are level)  "Calibrate."
+ ② T pose ── hold 3 s ──▶ Watch                         fail ▶ "Retry T pose."
+   ▼ "Calibration success."   (phone only: straight after ①)
+ After 2 retries: "Calibration failed."
 ```
 
-**Script** (`MotionStreamerCore/Resources/voice_prompts.json`, with every alert phrase; generate a listening copy with `tools/make_voice_sample.py`; `{landmark}` is set in Setup, e.g. "the net"):
+**Script** (`MotionStreamerCore/Resources/voice_prompts.json`, with every alert phrase; generate a
+listening copy with `tools/make_voice_sample.py`):
 
 | # | Spoken (exactly) | Data |
 |---|---|---|
-| C1 | "Calibrating. Face {landmark}." | `prompt` events with start/finish time (all prompts) |
-| C2 | "Three, two, one." (one number per second) | |
-| C3 | "Stand tall, arms down." | |
-| C4 | "Hold still… now." | hold window starts 0.3 s after "now" finishes; `calibrate` event (`t_phone` + 0.3 = window start, `hold_s` 3.3) |
-| C5 | "You moved. Hold still." (once; the hold restarts) | |
-| C6 | "Good." | `cal_hold_end` |
-| C7 | "Arms out, shoulder height." | |
-| C8 | "Arms a bit higher." (if not level after 6 s) | |
-| C9 | "Hold still… now." | as C4; `calibrate_arms` event |
-| C10 | "Arms down." | `cal_hold_end` |
-| C11 | "Calibration done." | `calibrate_result: pass` |
-| C12 | "Calibration didn't work: {reason}." then "Let's try again." (at most 2 retries, then "Please check the devices, then tap Calibrate.") | `calibrate_result: fail` |
+| C1 | "Calibrate stand pose." | `prompt` events with start/finish time and output (all prompts) |
+| C2 | "Calibrate." | hold window starts 0.3 s after it finishes; `calibrate` event (`t_phone` + 0.3 = window start, `hold_s` 3.3), or `calibrate_arms` for the T pose |
+| C3 | "Retry stand pose." (then C2; the standing hold restarts) | `calibrate_result: fail` with the reason |
+| C4 | "Success, calibrate T pose." | `cal_hold_end` |
+| C5 | "Retry T pose." (arms not level within 15 s, or moved) | `calibrate_result: fail` with the reason |
+| C6 | "Calibration success." | `calibrate_result: pass` |
+| C7 | "Calibration failed." (after 2 retries) | `calibrate_result: fail` |
 
-Reasons: "you moved" · "the phone isn't upright in your pocket" · "your arms weren't level" ·
-"the AirPods aren't connected" · "the watch isn't sending data".
+Reasons (logged, not spoken): `moved` · `phone_not_upright` · `arms_not_level` ·
+`airpods_missing` · `watch_silent`.
 
 **Devices checked:** the ones planned at Go / No-Go (§8) that are there. AirPods outside the plan
 are ignored even when connected, so a Watch + phone session calibrates with AirPods in their case

@@ -1,8 +1,11 @@
 import Foundation
 
-/// The spoken calibration (design §7): standing pose, then arms-out pose, every step spoken, holds
-/// timed from when "now" finishes speaking, checked on the phone right after each hold, retried
-/// at most twice. Driven by speech completions and `tick()` (call about 10 times a second).
+/// The spoken calibration (design §7), kept to short cues: "Calibrate stand pose.", "Calibrate."
+/// (the hold), then "Success, calibrate T pose." and "Calibrate." once the arms are level, then
+/// "Calibration success." A failed hold is retried ("Retry stand pose." / "Retry T pose.") at most
+/// twice. Holds are timed from when "Calibrate." finishes speaking and checked on the phone right
+/// after. Every cue goes to `output` (the phone speaker) when it's available. Driven by speech
+/// completions and `tick()` (call about 10 times a second).
 public final class CalibrationFlow {
     public enum Failure: String {
         case moved, phoneNotUpright = "phone_not_upright", armsNotLevel = "arms_not_level"
@@ -32,13 +35,15 @@ public final class CalibrationFlow {
     public static let uprightMin = 0.85
     /// Arms count as level when the forearm (Watch x axis) is within 20° of horizontal.
     public static let armsLevelMax = sin(20 * Double.pi / 180)
-    public static let nudgeAfter = 6.0
     public static let armsTimeout = 15.0
     public static let maxRetries = 2
 
+    /// Kept for the reminder phrase; the calibration cues themselves don't name it.
     public var landmark = "the same direction as last time"
     public var requireWatch = true
     public var requireAirPods = true
+    /// Speaker output the cues go to (the phone speaker, not the AirPods).
+    public var output: String? = "speaker"
     public var airpodsConnected: () -> Bool = { true }
     /// Logs `calibrate`, `calibrate_arms`, `cal_hold_end` and `calibrate_result`.
     public var onEvent: ((String, [String: Any]) -> Void)?
@@ -49,8 +54,8 @@ public final class CalibrationFlow {
 
     private enum Phase {
         case idle, speaking
-        case hold(arms: Bool, start: Double, warned: Bool)
-        case waitArms(since: Double, nudged: Bool)
+        case hold(arms: Bool, start: Double)
+        case waitArms(since: Double)
     }
 
     private let speaker: Speaker
@@ -73,50 +78,38 @@ public final class CalibrationFlow {
         isRunning = true
         retries = 0
         speaker.holdWarnings = true
-        begin()
+        result = Result(passed: false, gravity: [:], attitude: [:], driftDegrees: [:])
+        say(["C1", "C2"]) { [weak self] in self?.startHold(arms: false) }
     }
 
     public func cancel() {
         guard isRunning else { return }
-        finish(passed: false, failure: .interrupted, speak: false)
+        finish(passed: false, failure: .interrupted)
     }
 
     // MARK: - Steps
 
-    private func begin() {
-        result = Result(passed: false, gravity: [:], attitude: [:], driftDegrees: [:])
-        say(["C1", "C2", "C3", "C4"]) { [weak self] in self?.startHold(arms: false, warned: false) }
+    private func startHold(arms: Bool) {
+        phase = .hold(arms: arms, start: clock.uptime + Self.holdDelay)
     }
 
-    private func startHold(arms: Bool, warned: Bool) {
-        phase = .hold(arms: arms, start: clock.uptime + Self.holdDelay, warned: warned)
+    private func waitForArms() {
+        phase = .waitArms(since: clock.uptime)
     }
 
     public func tick() {
         guard isRunning else { return }
         let now = clock.uptime
         switch phase {
-        case .hold(let arms, let start, let warned):
+        case .hold(let arms, let start):
             guard now >= start else { return }
-            if moving(from: start, to: now) {
-                if warned { return fail(.moved) }
-                phase = .speaking
-                say(["C5"]) { [weak self] in self?.startHold(arms: arms, warned: true) }
-                return
-            }
+            if moving(from: start, to: now) { return fail(.moved, arms: arms) }
             if now >= start + Self.holdSeconds { endHold(arms: arms, window: start...(start + Self.holdSeconds)) }
-        case .waitArms(let since, let nudged):
+        case .waitArms(let since):
             if armsLevel(from: now - 0.5, to: now) {
-                phase = .speaking
-                say(["C9"]) { [weak self] in self?.startHold(arms: true, warned: false) }
+                say(["C2"]) { [weak self] in self?.startHold(arms: true) }
             } else if now - since >= Self.armsTimeout {
-                fail(.armsNotLevel)
-            } else if !nudged, now - since >= Self.nudgeAfter {
-                phase = .speaking
-                say(["C8"]) { [weak self] in
-                    guard let self else { return }
-                    self.phase = .waitArms(since: since, nudged: true)
-                }
+                fail(.armsNotLevel, arms: true)
             }
         case .idle, .speaking:
             return
@@ -127,16 +120,18 @@ public final class CalibrationFlow {
         phase = .speaking
         onEvent?("cal_hold_end", ["pose": arms ? "arms_out" : "standing"])
         if arms {
-            guard armsLevel(from: window.lowerBound, to: window.upperBound) else { return fail(.armsNotLevel) }
+            guard armsLevel(from: window.lowerBound, to: window.upperBound) else {
+                return fail(.armsNotLevel, arms: true)
+            }
             result.armsWindow = window
             measure("watch", window)
             onEvent?(
                 "calibrate_arms",
                 ["t_phone": window.lowerBound - Self.holdDelay, "hold_s": Self.holdSeconds + Self.holdDelay])
-            say(["C10", "C11"]) { [weak self] in self?.finish(passed: true, failure: nil, speak: false) }
+            say(["C6"]) { [weak self] in self?.finish(passed: true, failure: nil) }
             return
         }
-        if let failure = standingFailure(window) { return fail(failure) }
+        if let failure = standingFailure(window) { return fail(failure, arms: false) }
         result.standingWindow = window
         for device in ["phone", "airpods"] { measure(device, window) }
         // Same fields as today's calibrate event, so pipeline/preprocessing/calibration.py reads it.
@@ -147,32 +142,29 @@ public final class CalibrationFlow {
                 "pose": "standing",
             ])
         if requireWatch {
-            say(["C6", "C7"]) { [weak self] in
-                guard let self else { return }
-                self.phase = .waitArms(since: self.clock.uptime, nudged: false)
-            }
+            say(["C4"]) { [weak self] in self?.waitForArms() }
         } else {
-            say(["C6", "C11"]) { [weak self] in self?.finish(passed: true, failure: nil, speak: false) }
+            say(["C6"]) { [weak self] in self?.finish(passed: true, failure: nil) }
         }
     }
 
-    private func fail(_ failure: Failure) {
+    /// A failed hold: "Retry stand pose." (or "Retry T pose.") and the same pose again, at most
+    /// `maxRetries` times; then "Calibration failed."
+    private func fail(_ failure: Failure, arms: Bool) {
         phase = .speaking
-        let reason = VoiceScript.fill(script.calibration("C12a"), ["reason": script.reason(failure.rawValue)])
         onEvent?("calibrate_result", ["result": "fail", "reason": failure.rawValue, "attempt": retries + 1])
-        if retries < Self.maxRetries {
-            retries += 1
-            speaker.say(reason, id: "C12a") { [weak self] interrupted in
-                guard !interrupted else { self?.finish(passed: false, failure: .interrupted, speak: false); return }
-                self?.say(["C12b"]) { self?.begin() }
-            }
+        guard retries < Self.maxRetries else {
+            return say(["C7"]) { [weak self] in self?.finish(passed: false, failure: failure) }
+        }
+        retries += 1
+        if arms {
+            say(["C5"]) { [weak self] in self?.waitForArms() }
         } else {
-            speaker.say(reason, id: "C12a")
-            say(["C12_final"]) { [weak self] in self?.finish(passed: false, failure: failure, speak: false) }
+            say(["C3", "C2"]) { [weak self] in self?.startHold(arms: false) }
         }
     }
 
-    private func finish(passed: Bool, failure: Failure?, speak: Bool) {
+    private func finish(passed: Bool, failure: Failure?) {
         isRunning = false
         phase = .idle
         speaker.holdWarnings = false
@@ -195,15 +187,14 @@ public final class CalibrationFlow {
         onFinish?(result)
     }
 
-    /// Speaks the given calibration phrases in order, then runs `then`. An interruption (a 🔴 alert)
+    /// Speaks the given calibration cues in order, then runs `then`. An interruption (a 🔴 alert)
     /// ends the calibration.
     private func say(_ ids: [String], then: @escaping () -> Void) {
         phase = .speaking
         guard let id = ids.first else { return then() }
-        let text = VoiceScript.fill(script.calibration(id), ["landmark": landmark])
-        speaker.say(text, id: id) { [weak self] interrupted in
+        speaker.say(script.calibration(id), id: id, output: output) { [weak self] interrupted in
             guard let self, self.isRunning else { return }
-            if interrupted { return self.finish(passed: false, failure: .interrupted, speak: false) }
+            if interrupted { return self.finish(passed: false, failure: .interrupted) }
             self.say(Array(ids.dropFirst()), then: then)
         }
     }

@@ -102,10 +102,10 @@ IDs are stable so failures can be referenced. "Pass" is what must be true.
 | ID | Test | Pass |
 |---|---|---|
 | C1 | **Timer bug regression:** Stop during a calibration, Start, Calibrate | The new calibration runs to the end |
-| C2 | Still standing + arms-out (synthetic, all devices) | ✅ pass; windows start 0.3 s after "now" finishes speaking |
-| C3 | Moving during a hold | "You moved. Hold still." spoken once, hold restarts; after 2 failed retries the final message |
-| C4 | Arms not level after 6 s | C8 prompt spoken, then proceeds when level |
-| C5 | Each fail reason (phone not upright, AirPods missing, Watch silent, arms not level) | Correct reason phrase in the result |
+| C2 | Still standing + T pose (synthetic, all devices) | ✅ pass; only the short cues are spoken, from the phone speaker; windows start 0.3 s after "Calibrate." finishes |
+| C3 | Moving during a hold | "Retry stand pose." and the hold restarts; after 2 failed retries "Calibration failed." |
+| C4 | Arms late / never level | Late: proceeds when level, no extra cue; never: "Retry T pose." twice, then "Calibration failed." |
+| C5 | Each fail reason (phone not upright, AirPods missing, Watch silent, arms not level) | Retry cue spoken; the reason logged in `calibrate_result` |
 | C6 | Reminder | Spoken once the reminder interval (default 10 min) passes without calibration and after each trigger event; repeats every 2 min |
 | C7 | Replay `20261008-153213-P01` calibration window | On-phone check agrees with `pipeline/preprocessing/calibration.py` (same pass/fail, rotation within 0.5°) |
 | C8 | Mac multi-calibration blend with **injected known drift** (linear yaw drift 8°/min) | Blended result removes the drift to within 1° |

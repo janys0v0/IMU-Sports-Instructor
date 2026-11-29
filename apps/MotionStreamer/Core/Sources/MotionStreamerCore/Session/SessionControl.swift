@@ -28,7 +28,7 @@ public struct ControlState: Codable, Equatable {
     public var trialsRedo = 0
     /// The most urgent active alert, if any.
     public var alert: String?
-    /// The result of the last command ("Calibrating: follow the voice", "No-Go: watch battery", …).
+    /// The result of the last command ("Calibrating", "No-Go: watch battery", …).
     public var message: String?
     public var sentUnix: Double = 0
 

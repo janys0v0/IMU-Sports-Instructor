@@ -210,7 +210,7 @@ our own devices (test T6 in [`test-plan.md`](test-plan.md) §4).
 **Already there:** the countdown-and-hold calibration with `calibrate` events (bug fixed in stage 0), and the standing calibration in `pipeline/preprocessing/calibration.py`. Speech, the arms-out pose, Watch start and multi-calibration are new.
 
 **Tasks**
-1. `Shared/voice_prompts.json` with the script C1-C12 and alert phrases (design §7).
+1. `Shared/voice_prompts.json` with the calibration cues C1-C7 and alert phrases (design §7).
 2. Calibration flow driven by speech-finished callbacks; holds start 0.3 s after "now".
 3. On-phone checks: still, phone upright, arms level, all devices present, drift since last.
 4. Audio session: built-in mic, `.allowBluetoothA2DP`, never `.allowBluetooth`; `audio` background mode.

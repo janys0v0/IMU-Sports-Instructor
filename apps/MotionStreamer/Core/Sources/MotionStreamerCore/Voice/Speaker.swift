@@ -43,7 +43,7 @@ public struct VoiceScript {
 
 /// Speaks prompts and alerts (design §7 voice rules): one at a time, 🔴 alerts interrupt anything,
 /// 🟡 warnings wait while a calibration runs, the first available output is used (AirPods → Watch
-/// → phone speaker), every phrase is logged with its start and finish time, and Repeat replays
+/// → phone speaker) unless a phrase names its own, every phrase is logged with its start and finish time, and Repeat replays
 /// the last one.
 public final class Speaker {
     public enum Priority: Int, Comparable {
@@ -66,6 +66,8 @@ public final class Speaker {
         var id: String
         var text: String
         var priority: Priority
+        /// Output to use when it's available (else the usual order).
+        var output: String?
         var completion: ((Bool) -> Void)?
     }
 
@@ -83,6 +85,7 @@ public final class Speaker {
     private var queue: [Utterance] = []
     private var current: (utterance: Utterance, output: Output, start: Double)?
     public private(set) var last: (id: String, text: String)?
+    private var lastOutput: String?
 
     public init(clock: Clock, outputs: [Output]) {
         self.clock = clock
@@ -91,9 +94,13 @@ public final class Speaker {
 
     public var isSpeaking: Bool { current != nil }
 
-    /// Queues a phrase. `completion(interrupted)` runs when it has finished (or was cut off).
-    public func say(_ text: String, id: String, priority: Priority = .prompt, completion: ((Bool) -> Void)? = nil) {
-        let u = Utterance(id: id, text: text, priority: priority, completion: completion)
+    /// Queues a phrase. `output` names the output to use when it's available (e.g. "speaker" for
+    /// the calibration cues). `completion(interrupted)` runs when it has finished (or was cut off).
+    public func say(
+        _ text: String, id: String, priority: Priority = .prompt, output: String? = nil,
+        completion: ((Bool) -> Void)? = nil
+    ) {
+        let u = Utterance(id: id, text: text, priority: priority, output: output, completion: completion)
         if priority == .red, let c = current, c.utterance.priority < .red {
             interruptCurrent()
             queue.insert(u, at: 0)
@@ -109,7 +116,7 @@ public final class Speaker {
     public func repeatLast() {
         guard let last else { return }
         onEvent?("voice_repeat", ["id": last.id])
-        say(last.text, id: last.id)
+        say(last.text, id: last.id, output: lastOutput)
     }
 
     public func stopAll() {
@@ -129,7 +136,8 @@ public final class Speaker {
         guard current == nil else { return }
         guard let index = queue.firstIndex(where: { !(holdWarnings && $0.priority == .warn) }) else { return }
         let u = queue.remove(at: index)
-        guard let output = outputs.first(where: { $0.isAvailable() }) else {
+        let named = outputs.first { $0.name == u.output && $0.isAvailable() }
+        guard let output = named ?? outputs.first(where: { $0.isAvailable() }) else {
             onEvent?("voice_unavailable", ["id": u.id, "text": u.text])
             haptics?.play(u.priority == .red ? .stop : .warn)
             u.completion?(false)
@@ -139,6 +147,7 @@ public final class Speaker {
         let start = clock.uptime
         current = (u, output, start)
         last = (u.id, u.text)
+        lastOutput = u.output
         haptics?.play(u.priority == .red ? .stop : u.priority == .warn ? .warn : .confirm)
         output.voice.speak(u.text) { [weak self] in
             guard let self, let c = self.current, c.utterance.id == u.id, c.start == start else { return }
