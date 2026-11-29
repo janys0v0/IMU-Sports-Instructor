@@ -1,7 +1,8 @@
 import Foundation
 
 /// The phone's side of the Watch transfer (design §3): checks each arriving chunk's SHA-256,
-/// stores it in the session folder, journals it and acks it. Damaged chunks are asked for again;
+/// stores it in the session folder, journals it and acks it (queued, so the ack reaches a Watch app
+/// that isn't reachable when the chunk arrives in the background). Damaged chunks are asked for again;
 /// duplicates are acked again but stored and journalled only once (tests W2-W4, W6).
 public final class TransferInbox {
     public enum Outcome: Equatable {
@@ -47,7 +48,7 @@ public final class TransferInbox {
             !file.contains(".."), !session.contains("/")
         else { return .rejected("missing metadata") }
         guard sha256Hex(data) == sha else {
-            link.sendMessage(LinkMessage(kind: .resend, session: session, file: file).encoded)
+            link.sendQueued(LinkMessage(kind: .resend, session: session, file: file).encoded)
             journal(session).flatMap { try? $0.write("chunk_rejected", ["file": file, "reason": "sha256 mismatch"]) }
             return .rejected("sha256 mismatch")
         }
@@ -80,7 +81,7 @@ public final class TransferInbox {
             }
         }
         received[session, default: [:]][kind, default: []].insert(stored)
-        link.sendMessage(LinkMessage(kind: .ack, session: session, file: file, sha256: sha).encoded)
+        link.sendQueued(LinkMessage(kind: .ack, session: session, file: file, sha256: sha).encoded)
         onChange?(session)
         return outcome
     }
@@ -111,7 +112,7 @@ public final class TransferInbox {
         guard message.kind == .summary else { return }
         let counts = (message.chunks60Hz ?? 0, message.chunksHighRate ?? 0)
         // The Watch resends the summary until this ack arrives (test W11).
-        link.sendMessage(LinkMessage(kind: .ack, session: message.session, file: WatchRecorder.summaryAckFile).encoded)
+        link.sendQueued(LinkMessage(kind: .ack, session: message.session, file: WatchRecorder.summaryAckFile).encoded)
         if let known = expected[message.session], known == counts { return }
         expected[message.session] = counts
         journal(message.session).flatMap {

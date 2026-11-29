@@ -1238,6 +1238,12 @@ extension StreamController: WCSessionDelegate {
         if reachable { DispatchQueue.main.async { self.resendWatchStart() } }
     }
 
+    /// Messages the Watch queued while this app wasn't reachable.
+    func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any]) {
+        guard let data = userInfo[WCSessionLink.queuedKey] as? Data else { return }
+        self.session(session, didReceiveMessageData: data)
+    }
+
     func session(_ session: WCSession, didReceiveMessageData messageData: Data) {
         if let message = LinkMessage.decode(messageData) {
             if message.kind == .spoken, let id = message.utterance {
