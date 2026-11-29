@@ -107,6 +107,9 @@ free on the phone and 2 GB on the Watch.**
   "High-rate: N / M sent". Expect several minutes per hour of data.
 - At Stop the Watch also sends a snapshot of its journal (`watch_journal.jsonl`) and a summary
   message with its chunk counts, so the phone can show "N / M" and the Mac sees the Watch's side.
+- **Acks and resend requests are queued** (`transferUserInfo` when the Watch app isn't reachable),
+  because chunks often arrive in the background after Stop; a live message would be dropped and
+  the Watch would show chunks as missing that the phone has (seen 11/29).
 - The Watch keeps every chunk until the **Mac has verified** the session. A "Resend session"
   button sends everything again; duplicates are harmless.
 - Move each received file out of the WatchConnectivity inbox before the delegate returns (the

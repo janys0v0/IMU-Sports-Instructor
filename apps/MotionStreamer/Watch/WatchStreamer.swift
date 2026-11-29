@@ -481,6 +481,11 @@ extension WatchStreamer: WCSessionDelegate {
         link.received(messageData: messageData)
     }
 
+    /// Acks and resend requests the phone queued while this app wasn't reachable.
+    func session(_ session: WCSession, didReceiveUserInfo userInfo: [String: Any]) {
+        link.received(userInfo: userInfo)
+    }
+
     func session(_ session: WCSession, didReceiveMessage message: [String: Any]) {
         handleCommand(message)
     }

@@ -180,6 +180,23 @@ final class TransferTests: XCTestCase {
         XCTAssertEqual(h.phoneJournal("chunk_received").count, 1, "the duplicate isn't stored twice")
     }
 
+    func test_W4_acksReachAWatchThatIsNotReachableWhenItsChunksArrive() throws {
+        // 11/29: the iPhone had every chunk, the Watch showed none on the iPhone. Chunks arrived in the
+        // background while the Watch app wasn't reachable, and the live acks were dropped.
+        let h = try TransferHarness()
+        h.watchLink.deliversInBackground = true
+        h.phoneLink.deliversInBackground = true
+        h.watchLink.isReachable = false
+        h.run(seconds: 125)
+        try h.watch.stop()
+        h.watchLink.deliver()
+        XCTAssertEqual(h.inbox.count(session: h.session, kind: "60hz"), h.watch.outbox.count(kind: "60hz"))
+        let sends = h.watch.outbox.transfers
+        h.phoneLink.deliver()  // the queued acks
+        XCTAssertTrue(h.watch.outbox.unacked.isEmpty, "unacked: \(h.watch.outbox.unacked.map(\.file))")
+        XCTAssertEqual(h.watch.outbox.transfers, sends, "no resends were needed")
+    }
+
     func test_W5_watchNeverDeletesBeforeMacVerification() throws {
         let h = try TransferHarness()
         h.run(seconds: 130)
